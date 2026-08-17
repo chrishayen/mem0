@@ -1,107 +1,76 @@
 ---
 name: onboard
-description: Sets up mem0 for a new project including API key configuration, MCP authentication, project file import, and coding categories. Use on first run in a new project, when API key needs updating, or to re-run initial setup after configuration changes.
+description: Sets up the self-hosted Mem0 plugin for a project by verifying the MCP endpoint, identity scope, tool connectivity, and project-file import. Use on first run, after changing MEM0_MCP_URL or an editor MCP URL, or when lifecycle hooks resolve the wrong project.
 ---
 
-# Mem0 Onboarding Wizard
+# Self-hosted Mem0 onboarding
 
-Run this wizard to set up the mem0 plugin for the current project. Complete in ~60 seconds.
+Complete these steps in order. Do not request or inspect `MEM0_API_KEY`; this plugin does not use it.
 
-**IMPORTANT: Execute steps strictly in order (0 → 1 → 2 → 3 → 4 → 5 → 6). Each step depends on the previous one. Do NOT run steps in parallel or skip ahead. Complete one step fully before starting the next.**
+## 1. Verify endpoint configuration
 
-## Step 0: Ensure mem0ai SDK is installed
-
-The plugin installs the `mem0ai` Python SDK automatically on session start via a venv in `${CLAUDE_PLUGIN_DATA}/venv`. If Step 5 (categories) fails with an import error, run:
+Resolve the lifecycle-hook endpoint with the plugin client:
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/scripts/ensure_deps.sh"
+SCRIPT_DIR="${CLAUDE_PLUGIN_ROOT:-${CODEX_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-}}}/scripts"
+PYTHONPATH="$SCRIPT_DIR" python3 -c 'from mcp_client import McpClient; print(McpClient.from_environment().url)'
 ```
 
-This is silent and idempotent — safe to run anytime.
+Expect `https://frank.flamingo-yo.ts.net:8890/mcp` unless `MEM0_MCP_URL` intentionally overrides it.
 
-## Step 1: Set up API key
+If resolution fails, set `MEM0_MCP_URL` or restore the plugin's `.codex-mcp.json`. Ensure the editor's interactive MCP registration uses the same URL; the environment override controls hooks only.
 
-Check if the API key is available from any source:
+## 2. Verify MCP tools
+
+Locate the Mem0 MCP tools. Tool names can be prefixed with `mcp__mem0__` or a plugin namespace.
+
+Require at least:
+
+- `add_memory`
+- `search_memories`
+- `get_memories`
+- `delete_memory`
+
+If they are missing, confirm the plugin is installed, inspect `/mcp`, and restart the client. Stop onboarding until the tools are available.
+
+## 3. Resolve identity
+
+Use the plugin resolver when available:
 
 ```bash
-[ -n "${MEM0_API_KEY:-${CLAUDE_PLUGIN_OPTION_API_KEY:-}}" ] && echo "SET" || echo "NOT_SET"
+SCRIPT_DIR="${CLAUDE_PLUGIN_ROOT:-${CODEX_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-}}}/scripts"
+source "$SCRIPT_DIR/_identity.sh" 2>/dev/null
+echo "user_id=${MEM0_RESOLVED_USER_ID:-}"
+echo "project_id=${MEM0_PROJECT_ID:-}"
+echo "branch=${MEM0_BRANCH:-}"
 ```
 
-IMPORTANT: Never run `echo $MEM0_API_KEY` — that prints the secret in plaintext to the conversation log.
+If the plugin root variable is absent, resolve `user_id` from `MEM0_USER_ID` or `$USER`, `project_id` from `MEM0_PROJECT_ID` or the git remote/repository name, and `branch` from git.
 
-### If API key IS set (output is "SET")
+## 4. Verify scoped connectivity
 
-Print: `- API key found.` and proceed to Step 2.
+Call `search_memories` with all of:
 
-### If API key is NOT set (output is "NOT_SET")
-
-Guide the user through API key setup. Show this message:
-
-```
-Step 1: Setting up API key.
-
-- API key not found. Let's set it up.
-
-  1. Get your API key from https://app.mem0.ai/dashboard/api-keys
-
-  2. Choose ONE method:
-
-     Option A — CLI (shell profile):
-       echo 'export MEM0_API_KEY="m0-your-key-here"' >> ~/.zshrc
-       source ~/.zshrc
-
-     Option B — Desktop app (local environment editor):
-       Click the environment dropdown next to the prompt box,
-       hover over "Local", click the gear icon, and add:
-         MEM0_API_KEY = m0-your-key-here
-       (Stored encrypted on your machine, applies to all local sessions)
-
-     Note: The Desktop app does NOT inherit custom env vars from
-     shell profiles — it only reads PATH. Use Option B for Desktop.
-
-  3. Verify:
-     [ -n "${MEM0_API_KEY:-${CLAUDE_PLUGIN_OPTION_API_KEY:-}}" ] && echo "SET" || echo "NOT_SET"
+```json
+{
+  "query": "project setup",
+  "user_id": "<user_id>",
+  "app_id": "<project_id>",
+  "filters": {
+    "AND": [
+      {"user_id": "<user_id>"},
+      {"app_id": "<project_id>"}
+    ]
+  },
+  "top_k": 1
+}
 ```
 
-After the user confirms, re-run the verify command. If NOT_SET, repeat. If SET, proceed to Step 2.
+An empty result is a successful connection. On error, report the endpoint and exact transport error without exposing environment secrets.
 
-## Step 2: MCP server connection
+## 5. Import project files
 
-First, check if MCP tools are already available using ToolSearch with query `"mem0 search_memories"`. The exact tool name varies by install method (may be `mcp__mem0__search_memories` or `mcp__plugin_mem0_mem0__search_memories`).
-
-**If MCP tools ARE found:** Print `- MCP already connected.` and proceed to Step 3.
-
-**If MCP tools are NOT found:**
-
-The MCP server authenticates using the `MEM0_API_KEY` set in Step 1. No OAuth or browser login is needed.
-
-1. Verify the API key is set (re-run the Step 1 check)
-2. Check the plugin is installed: run `/plugins` and confirm `mem0` appears
-3. Check the MCP server is listed: run `/mcp` and look for `mcp.mem0.ai`
-4. If the server shows an error, ask the user to restart Claude Code and run `/mem0:onboard` again
-5. If all checks pass but tools are still missing: "Restart Claude Code and run `/mem0:onboard` again."
-
-**STOP here** — do not proceed without MCP tools.
-
-## Step 3: Verify connectivity and show identity
-
-Call `search_memories` with `query="project setup"`, `filters={"AND": [{"user_id": "<active_user_id>"}, {"app_id": "<active_project_id>"}]}`, `top_k=1` to verify connectivity.
-
-Print:
-```
-- Connected
-  user:    <user_id>
-  project: <project_id>
-  branch:  <branch>
-```
-
-If the search fails, troubleshoot the API key and MCP connection.
-
-## Step 4: Import project files
-
-Project files (CLAUDE.md, AGENTS.md, etc.) are automatically imported into mem0 when a session starts. This step verifies import status and triggers a re-import if needed.
-
-### 4a: Detect project files
+Detect declarative project files:
 
 ```bash
 for f in CLAUDE.md AGENTS.md .cursorrules .windsurfrules mem0.md; do
@@ -109,76 +78,27 @@ for f in CLAUDE.md AGENTS.md .cursorrules .windsurfrules mem0.md; do
 done || true
 ```
 
-If no files found, print `- No project files found. Skipping import.` and proceed to Step 5.
-
-### 4b: Check and import
-
-Run auto_import in foreground to check status and import if needed:
+Run the idempotent importer in the foreground:
 
 ```bash
-MEM0_DEBUG=1 MEM0_CWD="$PWD" python3 "${CLAUDE_PLUGIN_ROOT}/scripts/auto_import.py"
+MEM0_DEBUG=1 MEM0_CWD="$PWD" python3 "$SCRIPT_DIR/auto_import.py"
 ```
 
-### 4c: Report to user
+Report imported, unchanged, or failed files. For a failure, include the MCP transport error and endpoint.
 
-Parse the auto_import output and print a user-friendly summary:
+## 6. Summarize
 
-- If output contains `Imported` lines:
-  ```
-  - Importing project files into mem0... done.
-    <N> file(s) imported (<M> chunks). These are stored verbatim for future context.
-  ```
-- If output contains only `skipping` lines:
-  ```
-  - Project files already in mem0 (imported during session start). Verified server-side.
-  ```
-- If output contains `re-importing`:
-  ```
-  - Project files were missing from mem0. Re-imported successfully.
-  ```
-- If output contains errors or no files were processed:
-  ```
-  - Project file import failed. Check API key and retry with: /mem0:onboard
-  ```
+Print:
 
-## Step 5: Coding categories (automatic)
-
-Coding categories optimized for development workflows are installed **automatically in the background on session start** — the same way project files are imported (Step 4). The user is no longer asked. This step only verifies they are in place and applies them if the background run hasn't finished yet.
-
-The installer is idempotent and self-caching: it compares existing categories against the proposed set, skips the API call when they already match, and skips all network calls entirely once applied for this account (re-applying only if the taxonomy changes). Safe to run anytime.
-
-Run it in the foreground to verify, using the plugin's venv python:
-
-```bash
-VENV_PY="${CLAUDE_PLUGIN_DATA}/venv/bin/python3"
-if [ -x "${VENV_PY}" ]; then
-  MEM0_DEBUG=1 "${VENV_PY}" "${CLAUDE_PLUGIN_ROOT}/scripts/auto_setup_categories.py"
-else
-  MEM0_DEBUG=1 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/auto_setup_categories.py"
-fi
-```
-
-Parse the output:
-- contains `Applied <N> coding categories` → Print: `- Coding categories installed (<N> categories).`
-- contains `already configured` → Print: `- Coding categories already configured.`
-- error or `SDK not ready` → run the dependency installer first, then retry:
-```bash
-"${CLAUDE_PLUGIN_ROOT}/scripts/ensure_deps.sh"
-```
-Then retry the categories script.
-
-## Step 6: Summary
-
-Print a summary:
-```
+```text
 - Onboarding complete.
+  endpoint:   <resolved MCP URL>
   user_id:    <user_id>
   project_id: <project_id> (app_id)
-  files:      <N> found, <M> imported
-  categories: <installed | already configured>
+  branch:     <branch>
+  files:      <found/imported summary>
 
-Memory is now active for this project. Start working — mem0 will
-automatically search relevant context and capture learnings.
-
-Run /mem0:tour to see what mem0 already knows about this project.
+Memory is active for this project. Lifecycle hooks search and write through the self-hosted MCP server.
 ```
+
+Recommend `mem0:health` for a live write/read/delete probe and `mem0:tour` to inspect current project memories.

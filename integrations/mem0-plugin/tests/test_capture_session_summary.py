@@ -9,31 +9,18 @@ script).
 
 from __future__ import annotations
 
-import json
-
-
-class _FakeResp:
-    status = 200
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        return False
-
-
 def _capture_request_body(monkeypatch):
-    """Patch urlopen so store_summary posts nowhere; capture the request body."""
+    """Patch the MCP call so store_summary posts nowhere; capture its arguments."""
     import capture_session_summary as css
 
     captured: dict = {}
 
-    def fake_urlopen(req, timeout=0):
-        captured["raw"] = req.data.decode("utf-8")
-        captured["body"] = json.loads(captured["raw"])
-        return _FakeResp()
+    def fake_call(name, arguments, timeout=0):
+        captured["name"] = name
+        captured["body"] = arguments
+        return {"event_id": "test"}
 
-    monkeypatch.setattr(css.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(css, "call_tool", fake_call)
     return captured, css
 
 
@@ -43,7 +30,6 @@ def test_files_touched_is_json_array_not_double_encoded(monkeypatch):
     files = ["mem0/memory/main.py", "src/client/index.ts"]
 
     css.store_summary(
-        api_key="test-key",
         summary_prompt="did some work",
         user_id="u1",
         session_id="s1",
@@ -52,14 +38,13 @@ def test_files_touched_is_json_array_not_double_encoded(monkeypatch):
         files=files,
     )
 
+    assert captured["name"] == "add_memory"
     files_touched = captured["body"]["metadata"]["files_touched"]
     assert isinstance(files_touched, list), (
         "files_touched must be a JSON array, not a double-encoded string; "
         f"got {type(files_touched).__name__}: {files_touched!r}"
     )
     assert files_touched == files
-    # The file paths must not appear as an escaped JSON string inside the body.
-    assert '\\"' not in captured["raw"]
 
 
 def test_files_touched_omitted_when_no_files(monkeypatch):
@@ -67,7 +52,6 @@ def test_files_touched_omitted_when_no_files(monkeypatch):
     captured, css = _capture_request_body(monkeypatch)
 
     css.store_summary(
-        api_key="test-key",
         summary_prompt="did some work",
         user_id="u1",
         session_id="s1",

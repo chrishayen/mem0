@@ -1,29 +1,34 @@
 {
   "name": "mem0",
-  "version": "0.2.13",
-  "description": "Persistent memory for Codex. Remembers decisions, patterns, and preferences across sessions.",
+  "version": "0.2.13+codex.20260817214702",
+  "description": "Persistent memory for Codex through a self-hosted MCP server.",
   "author": {
     "name": "Mem0",
     "email": "support@mem0.ai",
-    "url": "https://mem0.ai"
+    "url": "https://github.com/chrishayen"
   },
-  "homepage": "https://mem0.ai",
-  "repository": "https://github.com/mem0ai/mem0",
+  "homepage": "https://github.com/chrishayen/mem0",
+  "repository": "https://github.com/chrishayen/mem0",
   "license": "Apache-2.0",
-  "keywords": ["memory", "personalization", "mcp", "semantic-search"],
+  "keywords": [
+    "memory",
+    "personalization",
+    "mcp",
+    "semantic-search"
+  ],
   "skills": "./skills/",
-  "mcpServers": "./.codex-mcp.json",
-  "hooks": "./hooks/codex-hooks.json",
+  "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Mem0",
     "shortDescription": "Persistent memory layer for AI coding workflows",
-    "longDescription": "Mem0 adds long-term memory to Codex. Store decisions, user preferences, project context, and session state across conversations. Memories are automatically retrieved via semantic search so Codex always has the right context.",
+    "longDescription": "This Mem0 fork adds long-term memory to Codex through Frank's self-hosted MCP server. It stores decisions, preferences, project context, and session state without using Mem0 Cloud credentials.",
     "developerName": "Mem0",
     "category": "Productivity",
-    "capabilities": ["Read", "Write"],
-    "websiteURL": "https://mem0.ai",
-    "privacyPolicyURL": "https://mem0.ai/privacy",
-    "termsOfServiceURL": "https://mem0.ai/terms",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/chrishayen/mem0",
     "defaultPrompt": [
       "Search my memories for recent project decisions",
       "Remember that I prefer TypeScript over JavaScript",

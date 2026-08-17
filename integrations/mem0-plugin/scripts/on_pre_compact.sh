@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Hook: PreCompact
 #
-# Fires BEFORE context compaction. Captures session state via REST API
+# Fires BEFORE context compaction. Captures session state through Mem0 MCP
 # in the background. Runs silently — no output to user.
 
 set -uo pipefail

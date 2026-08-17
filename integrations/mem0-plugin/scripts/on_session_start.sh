@@ -10,6 +10,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 INPUT=$(cat)
 SOURCE=$(echo "$INPUT" | jq -r '.source // "startup"' 2>/dev/null || echo "startup")
+MEM0_CWD_RESOLVED=$(echo "$INPUT" | jq -r '.cwd // "."' 2>/dev/null || echo ".")
 
 if [ "$SOURCE" = "startup" ]; then
   python3 "$SCRIPT_DIR/session_stats.py" init 2>/dev/null || true
@@ -26,83 +27,20 @@ fi
 printf '%s' "$MEM0_SESSION_ID" > "/tmp/mem0_session_id_${USER:-default}"
 export MEM0_SESSION_ID
 
-# Persist identity to Claude's env so Bash tool calls, MCP config, and other hooks see them
+# Persist identity and an explicit hook endpoint override to Claude's environment.
 if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
   echo "export MEM0_SESSION_ID=\"$MEM0_SESSION_ID\"" >> "$CLAUDE_ENV_FILE"
   echo "export MEM0_RESOLVED_USER_ID=\"${MEM0_RESOLVED_USER_ID:-${USER:-default}}\"" >> "$CLAUDE_ENV_FILE"
   echo "export MEM0_PROJECT_ID=\"${MEM0_PROJECT_ID:-unknown}\"" >> "$CLAUDE_ENV_FILE"
   echo "export MEM0_BRANCH=\"${MEM0_BRANCH:-unknown}\"" >> "$CLAUDE_ENV_FILE"
-  if [ -n "${MEM0_API_KEY:-}" ]; then
-    echo "export MEM0_API_KEY=\"$MEM0_API_KEY\"" >> "$CLAUDE_ENV_FILE"
+  if [ -n "${MEM0_MCP_URL:-}" ]; then
+    echo "export MEM0_MCP_URL=\"$MEM0_MCP_URL\"" >> "$CLAUDE_ENV_FILE"
   fi
-fi
-
-if [ -z "${MEM0_API_KEY:-}" ]; then
-  _UID="${MEM0_RESOLVED_USER_ID:-${USER:-default}}"
-  _PID="${MEM0_PROJECT_ID:-unknown}"
-  _BR="${MEM0_BRANCH:-unknown}"
-  cat <<BANNER
-## Mem0 — Setup Required
-
-\`user=${_UID} | project=${_PID} | branch=${_BR} | auth=none\`
-
-IMPORTANT: In your FIRST response, display this exact status line as your opening line:
-
-\`\`\`
-Mem0 — Setup Required | user=${_UID} | project=${_PID} | branch=${_BR} | auth=none
-\`\`\`
-
-MEM0_API_KEY is not set. To configure:
-- **Reinstall the plugin**: Uninstall and reinstall — Claude Code will prompt for your API key during setup (stored securely in keychain)
-- **Desktop app**: Click the environment dropdown next to the prompt box → hover over **Local** → click the **gear icon** → add \`MEM0_API_KEY=m0-...\`
-- **CLI**: Add \`export MEM0_API_KEY=m0-...\` to your shell profile (~/.zshrc or ~/.bashrc)
-- Get a key at https://app.mem0.ai/dashboard/api-keys
-
-Then invoke the \`mem0:onboard\` skill to complete setup.
-BANNER
-  exit 0
-fi
-
-_DATA_DIR="${CLAUDE_PLUGIN_DATA:-$HOME/.mem0/plugin-data}"
-_INSTALL_WARN=""
-if [ -f "${_DATA_DIR}/.install-failed" ]; then
-  _INSTALL_WARN="mem0 SDK installation failed. Run: ${CLAUDE_PLUGIN_ROOT:-$SCRIPT_DIR/..}/scripts/ensure_deps.sh"
 fi
 
 MEM0_COUNT="?"
 if command -v python3 >/dev/null 2>&1; then
-  MEM0_COUNT=$(python3 -c "
-import json, os, urllib.request, urllib.error
-api_key = os.environ.get('MEM0_API_KEY', '')
-user_id = os.environ.get('MEM0_RESOLVED_USER_ID', 'default')
-app_id = os.environ.get('MEM0_PROJECT_ID', '')
-global_search = os.environ.get('MEM0_GLOBAL_SEARCH', 'false') == 'true'
-
-def get_count(filters):
-    body = json.dumps({'filters': filters}).encode()
-    req = urllib.request.Request(
-        'https://api.mem0.ai/v3/memories/?page=1&page_size=1',
-        headers={'Authorization': f'Token {api_key}', 'Content-Type': 'application/json'},
-        data=body, method='POST',
-    )
-    with urllib.request.urlopen(req, timeout=5) as r:
-        data = json.loads(r.read())
-        if isinstance(data, dict) and 'count' in data:
-            return data['count']
-        if isinstance(data, list):
-            return len(data)
-    return 0
-
-try:
-    if global_search:
-        filters = {'OR': [{'user_id': '*'}]}
-    else:
-        filters = {'AND': [{'user_id': user_id}, {'app_id': app_id}]}
-    total = get_count(filters)
-    print(total)
-except Exception:
-    print('?')
-" 2>/dev/null || echo "?")
+  MEM0_COUNT=$(PYTHONPATH="$SCRIPT_DIR" MEM0_CWD="$MEM0_CWD_RESOLVED" python3 "$SCRIPT_DIR/session_timeline.py" --count 2>/dev/null || echo "?")
 fi
 
 _UID="${MEM0_RESOLVED_USER_ID:-${USER:-default}}"
@@ -138,11 +76,6 @@ After completing any task, decision, or meaningful exchange, proactively store l
 
 BANNER
 
-if [ -n "$_INSTALL_WARN" ]; then
-  echo "$_INSTALL_WARN"
-fi
-
-MEM0_CWD_RESOLVED=$(echo "$INPUT" | jq -r '.cwd // "."' 2>/dev/null || echo ".")
 if command -v python3 >/dev/null 2>&1; then
   MEM0_PROJECT_CONFIG=$(python3 "$SCRIPT_DIR/parse_mem0_config.py" --full "$MEM0_CWD_RESOLVED" 2>/dev/null || echo "{}")
   if [ -n "$MEM0_PROJECT_CONFIG" ] && [ "$MEM0_PROJECT_CONFIG" != "{}" ]; then
@@ -161,7 +94,7 @@ fi
 
 if [ "$SOURCE" = "startup" ]; then
   if [ "$MEM0_COUNT" = "0" ]; then
-    echo "New project with 0 memories. Invoke the mem0:onboard skill to import project files. Coding categories install automatically in the background."
+    echo "New project with 0 memories. Invoke the mem0:onboard skill to import project files."
   else
     echo "Search mem0 for recent decisions and task learnings before responding. Run 2 parallel searches: one for decision type, one for task_learning type."
 
@@ -182,15 +115,6 @@ if [ "$SOURCE" = "startup" ]; then
 
   MEM0_CWD="$MEM0_CWD_RESOLVED" \
     python3 "$SCRIPT_DIR/auto_import.py" 2>/dev/null &
-
-  # Configure the coding-category taxonomy in the background (idempotent, never blocks).
-  # Prefer the venv python since this path needs the mem0ai SDK.
-  _VENV_PY="${CLAUDE_PLUGIN_DATA:-$HOME/.mem0/plugin-data}/venv/bin/python3"
-  if [ -x "$_VENV_PY" ]; then
-    MEM0_CWD="$MEM0_CWD_RESOLVED" "$_VENV_PY" "$SCRIPT_DIR/auto_setup_categories.py" 2>/dev/null &
-  else
-    MEM0_CWD="$MEM0_CWD_RESOLVED" python3 "$SCRIPT_DIR/auto_setup_categories.py" 2>/dev/null &
-  fi
 
 elif [ "$SOURCE" = "resume" ]; then
   echo "Session resumed. Search mem0 for session_state and decision memories to pick up where you left off. Run 2 parallel searches."

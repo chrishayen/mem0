@@ -17,26 +17,16 @@ from __future__ import annotations
 
 import json
 
-
-class _FakeResp:
-    status = 200
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        return False
-
-
 def _capture(monkeypatch, module):
-    """Patch urlopen so store_summary posts nowhere; capture the request body."""
+    """Patch the MCP call so store_summary posts nowhere; capture its arguments."""
     captured: dict = {}
 
-    def fake_urlopen(req, timeout=0):
-        captured["body"] = json.loads(req.data.decode("utf-8"))
-        return _FakeResp()
+    def fake_call(name, arguments, timeout=0):
+        captured["name"] = name
+        captured["body"] = arguments
+        return {"event_id": "test"}
 
-    monkeypatch.setattr(module.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(module, "call_tool", fake_call)
     return captured
 
 
@@ -54,7 +44,6 @@ def test_session_summary_posts_assistant_prose_as_assistant(monkeypatch):
     captured = _capture(monkeypatch, css)
 
     css.store_summary(
-        api_key="test-key",
         summary_prompt=css.build_summary_prompt(ASSISTANT_PROSE, []),
         user_id="u1",
         session_id="s1",
@@ -82,7 +71,6 @@ def test_compact_summary_posts_assistant_prose_as_assistant(monkeypatch):
     captured = _capture(monkeypatch, ccs)
 
     ccs.store_summary(
-        api_key="test-key",
         summary=ASSISTANT_PROSE,
         user_id="u1",
         session_id="s1",
@@ -108,7 +96,6 @@ def test_no_user_role_message_carries_assistant_prose(monkeypatch):
     captured = _capture(monkeypatch, css)
 
     css.store_summary(
-        api_key="test-key",
         summary_prompt=css.build_summary_prompt(ASSISTANT_PROSE, ["auth.py"]),
         user_id="u1",
         session_id="s1",

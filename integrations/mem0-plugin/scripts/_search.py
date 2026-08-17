@@ -1,17 +1,12 @@
-"""Shared mem0 search API helper.
-
-Wraps POST /v3/memories/search/ into a single function call.
-All pre-fetch hooks use this instead of duplicating urllib boilerplate.
-"""
+"""Shared Mem0 MCP search helper used by lifecycle hooks."""
 
 from __future__ import annotations
 
-import json
 import os
 import sys
-import urllib.request
 
-SEARCH_URL = "https://api.mem0.ai/v3/memories/search/"
+from mcp_client import call_tool
+
 SEARCH_TIMEOUT = 5
 
 
@@ -33,21 +28,7 @@ def should_rerank() -> bool:
     return raw.strip().lower() not in ("0", "false", "no", "off", "")
 
 
-def _do_search(api_key: str, payload: dict) -> list[dict]:
-    body = json.dumps(payload).encode()
-    req = urllib.request.Request(
-        SEARCH_URL,
-        data=body,
-        headers={"Authorization": f"Token {api_key}", "Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=SEARCH_TIMEOUT) as r:
-        data = json.loads(r.read())
-        return data if isinstance(data, list) else data.get("results", [])
-
-
 def search_memories(
-    api_key: str,
     user_id: str,
     project_id: str,
     query: str,
@@ -59,9 +40,6 @@ def search_memories(
     threshold: float = 0.3,
     global_search: bool = False,
 ) -> list[dict]:
-    if not api_key:
-        return []
-
     if global_search:
         filters: dict = {"OR": [{"user_id": "*"}]}
     else:
@@ -73,13 +51,21 @@ def search_memories(
                 base_clauses.append({"metadata": {key: value}})
         filters = {"AND": base_clauses}
 
-    base_payload: dict = {"query": query, "top_k": top_k, "threshold": threshold}
+    payload: dict = {
+        "query": query,
+        "filters": filters,
+        "user_id": user_id,
+        "app_id": project_id,
+        "top_k": top_k,
+        "threshold": threshold,
+    }
     if rerank:
-        base_payload["rerank"] = True
+        payload["rerank"] = True
 
     try:
-        payload = {**base_payload, "filters": filters}
-        results = _do_search(api_key, payload)[:top_k]
+        response = call_tool("search_memories", payload, timeout=SEARCH_TIMEOUT)
+        results = response if isinstance(response, list) else response.get("results", [])
+        results = results[:top_k]
 
         if min_score > 0:
             results = [m for m in results if m.get("score", 0) >= min_score]

@@ -1,34 +1,31 @@
 #!/usr/bin/env python3
-"""Fetch recent memories and format a compact timeline for SessionStart.
+"""Fetch recent memories and counts for SessionStart.
 
-Searches mem0 cloud API for the most recent memories in the project
+Queries the configured Mem0 MCP server for the most recent memories in the project
 and formats them as a compact activity timeline injected below the
 existing SessionStart banner.
 
-Input:  env vars for identity (MEM0_API_KEY, MEM0_RESOLVED_USER_ID, etc.)
+Input:  env vars for identity (MEM0_MCP_URL, MEM0_RESOLVED_USER_ID, etc.)
 Output: Compact timeline text to stdout (empty if nothing found)
 """
 
 from __future__ import annotations
 
-import json
 import os
 import sys
-import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _formatting import TYPE_ICONS, format_age
-from _identity import resolve_api_key, resolve_user_id
+from _identity import resolve_user_id
 from _project import resolve_project_id
+from mcp_client import call_tool
 
-API_URL = "https://api.mem0.ai"
 MAX_RECENT = 10
 MAX_SUMMARIES = 3
 FETCH_TIMEOUT = 5
 
 
-def fetch_recent_memories(api_key: str, user_id: str, project_id: str) -> list[dict]:
-    """Fetch the most recent memories for this project via GET list endpoint."""
+def _fetch_page(user_id: str, project_id: str, page_size: int) -> dict:
     global_search = os.environ.get("MEM0_GLOBAL_SEARCH", "false") == "true"
 
     if global_search:
@@ -36,26 +33,33 @@ def fetch_recent_memories(api_key: str, user_id: str, project_id: str) -> list[d
     else:
         filters = {"AND": [{"user_id": user_id}, {"app_id": project_id}]}
 
-    body = json.dumps({"filters": filters}).encode()
-    req = urllib.request.Request(
-        f"{API_URL}/v3/memories/?page=1&page_size={MAX_RECENT}",
-        data=body,
-        headers={
-            "Authorization": f"Token {api_key}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
     try:
-        with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT) as r:
-            result = json.loads(r.read())
-            if isinstance(result, dict) and "results" in result:
-                return result["results"][:MAX_RECENT]
-            if isinstance(result, list):
-                return result[:MAX_RECENT]
-            return []
+        result = call_tool(
+            "get_memories",
+            {
+                "filters": filters,
+                "user_id": user_id,
+                "app_id": project_id,
+                "page": 1,
+                "page_size": page_size,
+            },
+            timeout=FETCH_TIMEOUT,
+        )
+        return result if isinstance(result, dict) else {"results": result if isinstance(result, list) else []}
     except Exception:
-        return []
+        return {"results": []}
+
+
+def fetch_recent_memories(user_id: str, project_id: str) -> list[dict]:
+    """Fetch the most recent memories for this project."""
+    return _fetch_page(user_id, project_id, MAX_RECENT).get("results", [])[:MAX_RECENT]
+
+
+def fetch_memory_count(user_id: str, project_id: str) -> int | None:
+    """Return the project memory count, or None when the MCP call fails."""
+    result = _fetch_page(user_id, project_id, 1)
+    count = result.get("count")
+    return count if isinstance(count, int) else None
 
 
 def format_timeline(memories: list[dict]) -> str:
@@ -82,14 +86,15 @@ def format_timeline(memories: list[dict]) -> str:
 
 
 def main():
-    api_key = resolve_api_key()
-    if not api_key:
-        return
-
     user_id = resolve_user_id()
     project_id = resolve_project_id(os.environ.get("MEM0_CWD"))
 
-    memories = fetch_recent_memories(api_key, user_id, project_id)
+    if "--count" in sys.argv[1:]:
+        count = fetch_memory_count(user_id, project_id)
+        print(count if count is not None else "?")
+        return
+
+    memories = fetch_recent_memories(user_id, project_id)
     if not memories:
         return
 

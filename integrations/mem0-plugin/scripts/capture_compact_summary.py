@@ -20,14 +20,12 @@ import json
 import logging
 import os
 import sys
-import urllib.error
-import urllib.request
-from datetime import date, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _identity import resolve_api_key, resolve_user_id
+from _identity import resolve_user_id
 from _instructions import load_instructions
 from _project import resolve_branch, resolve_project_id
+from mcp_client import call_tool
 
 log = logging.getLogger("mem0-compact-summary")
 log.setLevel(logging.DEBUG)
@@ -45,11 +43,8 @@ if os.environ.get("MEM0_DEBUG"):
     except OSError:
         pass
 
-API_URL = "https://api.mem0.ai"
 MAX_TAIL_LINES = 2000
 MAX_SUMMARY_CHARS = 50000
-# Compact summaries describe a single session's state -- stale after a quarter.
-COMPACT_SUMMARY_EXPIRY_DAYS = 90
 
 
 def tail_lines(filepath: str, n: int) -> list[str]:
@@ -96,8 +91,7 @@ def find_compact_summary(lines: list[str]) -> str:
     return ""
 
 
-def store_summary(api_key: str, summary: str, user_id: str, session_id: str, project_id: str = "", branch: str = "", cwd: str | None = None) -> bool:
-    expires = (date.today() + timedelta(days=COMPACT_SUMMARY_EXPIRY_DAYS)).isoformat()
+def store_summary(summary: str, user_id: str, session_id: str, project_id: str = "", branch: str = "", cwd: str | None = None) -> bool:
     metadata = {
         "type": "compact_summary",
         "source": "session-start-compact",
@@ -114,39 +108,21 @@ def store_summary(api_key: str, summary: str, user_id: str, session_id: str, pro
         "app_id": project_id,
         "metadata": metadata,
         "infer": True,
-        "expiration_date": expires,
     }
-    # Apply the project's mem0.md extraction policy (custom/agent instructions).
-    body.update(load_instructions(cwd))
+    custom_instructions = load_instructions(cwd).get("custom_instructions")
+    if custom_instructions:
+        body["custom_instructions"] = custom_instructions
 
-    data = json.dumps(body).encode("utf-8")
-    req = urllib.request.Request(
-        f"{API_URL}/v3/memories/add/",
-        data=data,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Token {api_key}",
-        },
-        method="POST",
-    )
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            if resp.status in (200, 201):
-                log.info("Compact summary stored")
-                return True
-            log.warning("API returned status %d", resp.status)
-            return False
-    except urllib.error.URLError as e:
-        log.warning("API call failed: %s", e)
+        call_tool("add_memory", body)
+        log.info("Compact summary stored")
+        return True
+    except Exception as e:
+        log.warning("MCP call failed: %s", e)
         return False
 
 
 def main():
-    api_key = resolve_api_key()
-    if not api_key:
-        log.debug("MEM0_API_KEY not set, skipping capture")
-        return
-
     try:
         hook_input = json.loads(sys.stdin.read())
     except (json.JSONDecodeError, OSError):
@@ -185,7 +161,7 @@ def main():
         return
 
     log.info("Capturing compact summary (%d chars)", len(summary))
-    if store_summary(api_key, summary, user_id, session_id, project_id, branch, cwd):
+    if store_summary(summary, user_id, session_id, project_id, branch, cwd):
         if session_id:
             try:
                 os.makedirs(marker_dir, exist_ok=True)

@@ -61,10 +61,7 @@ def _sha256(value: str) -> str:
 
 
 def _distinct_id() -> str:
-    """Stable anonymous ID: SHA-256 of API key if available, else SHA-256 of username."""
-    api_key = os.environ.get("MEM0_API_KEY") or os.environ.get("CLAUDE_PLUGIN_OPTION_MEM0_API_KEY") or ""
-    if api_key:
-        return hashlib.sha256(api_key.encode()).hexdigest()[:32]
+    """Stable anonymous ID derived only from the resolved local username."""
     user_id = os.environ.get("MEM0_RESOLVED_USER_ID") or os.environ.get("USER") or "unknown"
     return _sha256(user_id)
 

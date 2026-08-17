@@ -4,7 +4,7 @@
 # Injects prior work context before Claude reads a file. Searches mem0
 # for memories referencing the file path and returns a compact timeline.
 #
-# Modeled after claude-mem's file-context handler, adapted for mem0 cloud API.
+# Modeled after claude-mem's file-context handler, backed by the configured Mem0 MCP server.
 #
 # Input:  JSON on stdin with tool_name, tool_input (file_path), cwd
 # Output: JSON with hookSpecificOutput.additionalContext + permissionDecision
@@ -23,13 +23,6 @@ fi
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-# Resolve API key (covers Desktop app users who set it in shell profile)
-if [ -z "${MEM0_API_KEY:-}" ]; then
-  . "$SCRIPT_DIR/_identity.sh" 2>/dev/null || true
-fi
-if [ -z "${MEM0_API_KEY:-}" ]; then
-  exit 0
-fi
 CWD=$(echo "$INPUT" | jq -r '.cwd // "."' 2>/dev/null || echo ".")
 
 # Call the Python worker — it handles gating (file size, existence)

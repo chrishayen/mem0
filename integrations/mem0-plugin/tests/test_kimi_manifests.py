@@ -4,7 +4,7 @@ Kimi Code loads a plugin from `.kimi-plugin/plugin.json`. This test locks down
 the structural contract so a stray edit cannot silently break the plugin:
 
   - both manifests parse and carry the required Kimi fields
-  - the MCP server uses Kimi's supported auth (transport/url/bearerTokenEnvVar)
+  - the MCP server uses Kimi's supported unauthenticated HTTP transport
   - every hook command routes through kimi_hook_shim.sh and targets a script
     that actually exists in scripts/
   - the sessionStart skill and skills/ path resolve on disk
@@ -33,13 +33,12 @@ def test_manifest_parses_and_has_required_fields():
         assert field in m, f"manifest missing {field}"
 
 
-def test_mcp_uses_kimi_supported_auth():
+def test_mcp_uses_self_hosted_kimi_transport():
     srv = _load(SUBDIR_MANIFEST)["mcpServers"]["mem0"]
     assert srv["transport"] == "http"
-    assert srv["url"] == "https://mcp.mem0.ai/mcp/"  # trailing slash avoids the 307 redirect
-    # Kimi reads the named env var and sends Authorization: Bearer <value>.
-    assert srv["bearerTokenEnvVar"] == "MEM0_API_KEY"
-    assert "headers" not in srv  # Kimi does not interpolate ${env:...} inside headers
+    assert srv["url"] == "https://frank.flamingo-yo.ts.net:8890/mcp"
+    assert "bearerTokenEnvVar" not in srv
+    assert "headers" not in srv
 
 
 def test_sessionstart_skill_and_skills_dir_resolve():

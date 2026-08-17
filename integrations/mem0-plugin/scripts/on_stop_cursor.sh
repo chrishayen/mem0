@@ -22,10 +22,6 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 export MEM0_PLATFORM=cursor
 . "$SCRIPT_DIR/_identity.sh" 2>/dev/null || true
 
-if [ -z "${MEM0_API_KEY:-}" ]; then
-  exit 0
-fi
-
 TRANSCRIPT_PATH=$(echo "$INPUT" | jq -r '.transcript_path // ""' 2>/dev/null || echo "")
 if [ -z "$TRANSCRIPT_PATH" ]; then
   exit 0

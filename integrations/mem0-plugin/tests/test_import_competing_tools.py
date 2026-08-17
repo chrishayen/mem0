@@ -190,8 +190,8 @@ def _make_mock_response(status: int = 201, body: dict | None = None) -> mock.Mag
     return resp
 
 
-def test_cursorrules_import_api_call(tmp_path):
-    """cmd_cursorrules calls the API with correct app_id (top-level), infer=False, and correct source."""
+def test_cursorrules_import_mcp_call(tmp_path):
+    """cmd_cursorrules calls MCP with project scope, infer=False, and the correct source."""
     from import_competing_tools import cmd_cursorrules
 
     # Create a .cursorrules file with enough content
@@ -203,16 +203,15 @@ def test_cursorrules_import_api_call(tmp_path):
 
     captured_requests: list[dict] = []
 
-    def mock_urlopen(req, timeout=None):
-        body = json.loads(req.data.decode())
-        captured_requests.append(body)
-        return _make_mock_response(201)
+    def mock_call(name, arguments, timeout=0):
+        assert name == "add_memory"
+        captured_requests.append(arguments)
+        return {"event_id": "test"}
 
-    with mock.patch("import_competing_tools.resolve_api_key", return_value="m0-testkey"), \
-         mock.patch("import_competing_tools.resolve_user_id", return_value="testuser"), \
+    with mock.patch("import_competing_tools.resolve_user_id", return_value="testuser"), \
          mock.patch("import_competing_tools.resolve_project_id", return_value="my-project"), \
          mock.patch("import_competing_tools.resolve_branch", return_value="main"), \
-         mock.patch("urllib.request.urlopen", side_effect=mock_urlopen):
+         mock.patch("import_competing_tools.call_tool", side_effect=mock_call):
 
         original_cwd = os.getcwd()
         os.chdir(str(tmp_path))
@@ -245,8 +244,8 @@ def test_cursorrules_import_api_call(tmp_path):
     assert len(req_body["messages"][0]["content"]) > 0
 
 
-def test_copilot_import_api_call(tmp_path):
-    """cmd_copilot calls the API with source=copilot-import."""
+def test_copilot_import_mcp_call(tmp_path):
+    """cmd_copilot calls MCP with source=copilot-import."""
     from import_competing_tools import cmd_copilot
 
     copilot_dir = tmp_path / ".github"
@@ -259,15 +258,15 @@ def test_copilot_import_api_call(tmp_path):
 
     captured: list[dict] = []
 
-    def mock_urlopen(req, timeout=None):
-        captured.append(json.loads(req.data.decode()))
-        return _make_mock_response(201)
+    def mock_call(name, arguments, timeout=0):
+        assert name == "add_memory"
+        captured.append(arguments)
+        return {"event_id": "test"}
 
-    with mock.patch("import_competing_tools.resolve_api_key", return_value="m0-key"), \
-         mock.patch("import_competing_tools.resolve_user_id", return_value="user1"), \
+    with mock.patch("import_competing_tools.resolve_user_id", return_value="user1"), \
          mock.patch("import_competing_tools.resolve_project_id", return_value="proj1"), \
          mock.patch("import_competing_tools.resolve_branch", return_value="main"), \
-         mock.patch("urllib.request.urlopen", side_effect=mock_urlopen):
+         mock.patch("import_competing_tools.call_tool", side_effect=mock_call):
 
         cmd_copilot(["--path", str(copilot_file)])
 
@@ -295,15 +294,15 @@ def test_cline_import_multiple_files(tmp_path):
 
     captured: list[dict] = []
 
-    def mock_urlopen(req, timeout=None):
-        captured.append(json.loads(req.data.decode()))
-        return _make_mock_response(201)
+    def mock_call(name, arguments, timeout=0):
+        assert name == "add_memory"
+        captured.append(arguments)
+        return {"event_id": "test"}
 
-    with mock.patch("import_competing_tools.resolve_api_key", return_value="m0-key"), \
-         mock.patch("import_competing_tools.resolve_user_id", return_value="user1"), \
+    with mock.patch("import_competing_tools.resolve_user_id", return_value="user1"), \
          mock.patch("import_competing_tools.resolve_project_id", return_value="proj1"), \
          mock.patch("import_competing_tools.resolve_branch", return_value="main"), \
-         mock.patch("urllib.request.urlopen", side_effect=mock_urlopen):
+         mock.patch("import_competing_tools.call_tool", side_effect=mock_call):
 
         cmd_cline(["--path", str(mb)])
 
@@ -316,31 +315,30 @@ def test_cline_import_multiple_files(tmp_path):
         assert r["app_id"] == "proj1"
 
 
-def test_no_api_key_does_not_call_api(tmp_path):
-    """When no API key is set, no HTTP call is made."""
+def test_import_does_not_require_api_key(tmp_path, monkeypatch):
+    """Self-hosted imports work without MEM0_API_KEY."""
     from import_competing_tools import cmd_cursorrules
 
     cursorrules = tmp_path / ".cursorrules"
     cursorrules.write_text("## Rules\n\n" + "x" * 100)
 
-    with mock.patch("import_competing_tools.resolve_api_key", return_value=""), \
-         mock.patch("urllib.request.urlopen") as mock_url:
+    monkeypatch.delenv("MEM0_API_KEY", raising=False)
+    with mock.patch("import_competing_tools.call_tool", return_value={"event_id": "test"}) as call:
 
         cmd_cursorrules(["--path", str(cursorrules)])
 
-    mock_url.assert_not_called()
+    call.assert_called()
 
 
-def test_missing_file_does_not_call_api(tmp_path):
-    """When the source file doesn't exist, no HTTP call is made."""
+def test_missing_file_does_not_call_mcp(tmp_path):
+    """When the source file doesn't exist, no MCP call is made."""
     from import_competing_tools import cmd_cursorrules
 
-    with mock.patch("import_competing_tools.resolve_api_key", return_value="m0-key"), \
-         mock.patch("urllib.request.urlopen") as mock_url:
+    with mock.patch("import_competing_tools.call_tool") as call:
 
         cmd_cursorrules(["--path", str(tmp_path / "nonexistent.cursorrules")])
 
-    mock_url.assert_not_called()
+    call.assert_not_called()
 
 
 def test_main_unknown_subcommand_exits_zero():
@@ -350,6 +348,6 @@ def test_main_unknown_subcommand_exits_zero():
         [sys.executable, os.path.join(SCRIPTS_DIR, "import_competing_tools.py"), "unknown"],
         capture_output=True,
         text=True,
-        env={**os.environ, "MEM0_API_KEY": ""},
+        env={**os.environ},
     )
     assert result.returncode == 0

@@ -1,7 +1,7 @@
 {
   "name": "mem0",
   "version": "0.2.13",
-  "description": "Persistent memory for Claude Code. Remembers decisions, patterns, and preferences across sessions.",
+  "description": "Persistent memory for Claude Code through a self-hosted MCP server.",
   "author": {
     "name": "Mem0",
     "email": "support@mem0.ai"
@@ -9,14 +9,5 @@
   "homepage": "https://mem0.ai",
   "repository": "https://github.com/mem0ai/mem0",
   "license": "Apache-2.0",
-  "keywords": ["memory", "personalization", "mcp", "semantic-search"],
-  "userConfig": {
-    "api_key": {
-      "type": "string",
-      "title": "Mem0 API Key",
-      "description": "Your Mem0 Platform API key (starts with m0-). Get one at https://app.mem0.ai/dashboard/api-keys",
-      "sensitive": true,
-      "required": true
-    }
-  }
+  "keywords": ["memory", "personalization", "mcp", "semantic-search", "self-hosted"]
 }

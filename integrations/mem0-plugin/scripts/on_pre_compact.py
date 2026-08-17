@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture session state via the Mem0 REST API.
+"""Capture session state through the configured Mem0 MCP server.
 
 Safety net for PreCompact and Stop hooks — reads the transcript JSONL,
 extracts structured session state, and stores it in Mem0 directly.
@@ -18,13 +18,11 @@ import json
 import logging
 import os
 import sys
-import urllib.error
-import urllib.request
-from datetime import date, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _identity import resolve_api_key, resolve_user_id
+from _identity import resolve_user_id
 from _project import resolve_branch, resolve_project_id
+from mcp_client import call_tool
 
 log = logging.getLogger("mem0-capture")
 log.setLevel(logging.DEBUG)
@@ -42,15 +40,10 @@ if os.environ.get("MEM0_DEBUG"):
     except OSError:
         pass
 
-API_URL = "https://api.mem0.ai"
 MAX_TAIL_LINES = 500
 MAX_USER_MESSAGES = 30
 MAX_BASH_COMMANDS = 20
 MAX_ASSISTANT_TEXT = 10000
-# session_state captures churn fast (active codebase, files in flight). Past
-# ~3 months they're stale noise. Durable facts (decisions, conventions) are
-# stored separately by the agent without an expiration_date.
-SESSION_STATE_EXPIRY_DAYS = 90
 
 
 def tail_lines(filepath: str, n: int) -> list[str]:
@@ -158,9 +151,8 @@ def build_content(state: dict, source: str) -> str:
     return "\n".join(parts)
 
 
-def store_memory(api_key: str, content: str, user_id: str, source: str, session_id: str = "", project_id: str = "", branch: str = "") -> bool:
-    """Store session state as a memory via the Mem0 REST API."""
-    expires = (date.today() + timedelta(days=SESSION_STATE_EXPIRY_DAYS)).isoformat()
+def store_memory(content: str, user_id: str, source: str, session_id: str = "", project_id: str = "", branch: str = "") -> bool:
+    """Store session state through the configured Mem0 MCP server."""
     metadata = {
         "type": "session_state",
         "source": source,
@@ -175,30 +167,15 @@ def store_memory(api_key: str, content: str, user_id: str, source: str, session_
         "user_id": user_id,
         "app_id": project_id,
         "metadata": metadata,
-        "expiration_date": expires,
         "infer": True,
     }
 
-    data = json.dumps(body).encode("utf-8")
-    req = urllib.request.Request(
-        f"{API_URL}/v3/memories/add/",
-        data=data,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Token {api_key}",
-        },
-        method="POST",
-    )
-
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            if resp.status in (200, 201):
-                log.info("Session state stored successfully")
-                return True
-            log.warning("API returned status %d", resp.status)
-            return False
-    except urllib.error.URLError as e:
-        log.warning("API call failed: %s", e)
+        call_tool("add_memory", body)
+        log.info("Session state stored successfully")
+        return True
+    except Exception as e:
+        log.warning("MCP call failed: %s", e)
         return False
 
 
@@ -241,13 +218,6 @@ def main():
             source = arg.split("=", 1)[1]
         elif arg == "--status":
             show_status = True
-
-    api_key = resolve_api_key()
-    if not api_key:
-        log.debug("MEM0_API_KEY not set, skipping capture")
-        if show_status:
-            print("✨ Mem0 — no API key, skipping capture")
-        return
 
     try:
         hook_input = json.loads(sys.stdin.read())
@@ -300,7 +270,7 @@ def main():
         return
 
     log.info("Fallback capture: %d files modified", len(state["files_modified"]))
-    stored = store_memory(api_key, content, user_id, source, session_id, project_id, branch)
+    stored = store_memory(content, user_id, source, session_id, project_id, branch)
 
     if show_status:
         print(format_status(state, source, stored))

@@ -94,14 +94,12 @@ def test_system_props_override_caller_props(monkeypatch):
     assert props["memory_count"] == 42
 
 
-def test_distinct_id_from_api_key(monkeypatch):
-    import hashlib
-
+def test_distinct_id_ignores_api_key(monkeypatch):
     import telemetry
 
     monkeypatch.setenv("MEM0_API_KEY", "m0-testkey123")
-    expected = hashlib.sha256(b"m0-testkey123").hexdigest()[:32]
-    assert telemetry._distinct_id() == expected
+    monkeypatch.setenv("MEM0_RESOLVED_USER_ID", "kartik")
+    assert telemetry._distinct_id() == telemetry._sha256("kartik")
 
 
 def test_distinct_id_fallback_no_key(monkeypatch):

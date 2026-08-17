@@ -2,10 +2,10 @@
 """Auto-capture recent conversation exchanges into mem0.
 
 Runs in the background from UserPromptSubmit hook (every 3rd message).
-Reads the last few exchanges from the transcript, sends them to the
-mem0 API with infer=True so the platform extracts facts automatically.
+Reads the last few exchanges from the transcript and sends them to the
+configured Mem0 MCP server with infer=True.
 
-Input:  env vars (MEM0_API_KEY, MEM0_RESOLVED_USER_ID, MEM0_PROJECT_ID, etc.)
+Input:  env vars (MEM0_MCP_URL, MEM0_RESOLVED_USER_ID, MEM0_PROJECT_ID, etc.)
         argv[1] = transcript_path
 Output: stderr logs only (exit 0 always — must not block)
 """
@@ -16,13 +16,12 @@ import json
 import logging
 import os
 import sys
-import urllib.error
-import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _identity import resolve_api_key, resolve_user_id
+from _identity import resolve_user_id
 from _instructions import load_instructions
 from _project import resolve_branch, resolve_project_id
+from mcp_client import call_tool
 
 log = logging.getLogger("mem0-auto-capture")
 log.setLevel(logging.DEBUG)
@@ -40,7 +39,6 @@ if os.environ.get("MEM0_DEBUG"):
     except OSError:
         pass
 
-API_URL = "https://api.mem0.ai"
 TAIL_LINES = 200
 MAX_CONTENT_CHARS = 8000
 MIN_CONTENT_CHARS = 100
@@ -108,7 +106,7 @@ def extract_recent_exchanges(lines: list[str], max_exchanges: int = 3) -> list[d
     return result
 
 
-def store_exchange(api_key: str, messages: list[dict], user_id: str,
+def store_exchange(messages: list[dict], user_id: str,
                    project_id: str, branch: str, session_id: str) -> bool:
     metadata = {
         "type": "auto_capture",
@@ -128,38 +126,22 @@ def store_exchange(api_key: str, messages: list[dict], user_id: str,
         "infer": True,
     }
     # Apply the project's mem0.md extraction policy (custom/agent instructions).
-    body.update(load_instructions())
+    custom_instructions = load_instructions().get("custom_instructions")
+    if custom_instructions:
+        body["custom_instructions"] = custom_instructions
 
-    data = json.dumps(body).encode("utf-8")
-    req = urllib.request.Request(
-        f"{API_URL}/v3/memories/add/",
-        data=data,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Token {api_key}",
-        },
-        method="POST",
-    )
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            if resp.status in (200, 201):
-                result = json.loads(resp.read())
-                log.info("Auto-captured: event_id=%s status=%s",
-                         result.get("event_id", "?"), result.get("status", "?"))
-                return True
-            log.warning("API returned status %d", resp.status)
-            return False
-    except urllib.error.URLError as e:
-        log.warning("API call failed: %s", e)
+        result = call_tool("add_memory", body)
+        event = result if isinstance(result, dict) else {}
+        log.info("Auto-captured: event_id=%s status=%s",
+                 event.get("event_id", "?"), event.get("status", "?"))
+        return True
+    except Exception as e:
+        log.warning("MCP call failed: %s", e)
         return False
 
 
 def main():
-    api_key = resolve_api_key()
-    if not api_key:
-        log.debug("MEM0_API_KEY not set, skipping")
-        return
-
     if len(sys.argv) < 2:
         log.debug("No transcript_path argument")
         return
@@ -197,7 +179,7 @@ def main():
         return
 
     log.info("Auto-capturing %d messages (%d chars)", len(messages), total_chars)
-    if store_exchange(api_key, messages, user_id, project_id, branch, session_id):
+    if store_exchange(messages, user_id, project_id, branch, session_id):
         try:
             import session_stats
             session_stats.record_add("auto_capture")

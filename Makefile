@@ -1,4 +1,4 @@
-.PHONY: format sort lint
+.PHONY: dev format sort lint
 
 # Variables
 ISORT_OPTIONS = --profile black
@@ -6,6 +6,9 @@ PROJECT_NAME := mem0ai
 
 # Default target
 all: format sort lint
+
+dev:
+	$(MAKE) -C integrations/mem0-plugin dev
 
 install:
 	hatch env create

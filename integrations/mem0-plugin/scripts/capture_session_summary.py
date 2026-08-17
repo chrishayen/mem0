@@ -3,7 +3,7 @@
 
 Runs on every Stop (end of each assistant turn). Each invocation reads
 the transcript JSONL, extracts the latest assistant message and all
-files touched so far, then stores via mem0 API with infer=True. Uses
+files touched so far, then stores via the configured Mem0 MCP server with infer=True. Uses
 run_id=session_id to scope infer dedup to the session, so the final
 stored summary reflects the most recent turn — not just the first.
 
@@ -18,14 +18,12 @@ import logging
 import os
 import re
 import sys
-import urllib.error
-import urllib.request
-from datetime import date, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _identity import resolve_api_key, resolve_user_id
+from _identity import resolve_user_id
 from _instructions import load_instructions
 from _project import resolve_branch, resolve_project_id
+from mcp_client import call_tool
 
 log = logging.getLogger("mem0-session-summary")
 log.setLevel(logging.DEBUG)
@@ -43,10 +41,8 @@ if os.environ.get("MEM0_DEBUG"):
     except OSError:
         pass
 
-API_URL = "https://api.mem0.ai"
 MAX_TAIL_LINES = 3000
 MAX_SUMMARY_CHARS = 50000
-SUMMARY_EXPIRY_DAYS = 90
 
 SYSTEM_TAG_RE = re.compile(
     r"<(?:system-reminder|private|claude-mem-context|persisted-output|system_instruction)>"
@@ -157,7 +153,6 @@ def build_summary_prompt(assistant_msg: str, files: list[str]) -> str:
 
 
 def store_summary(
-    api_key: str,
     summary_prompt: str,
     user_id: str,
     session_id: str,
@@ -166,7 +161,6 @@ def store_summary(
     files: list[str],
     cwd: str | None = None,
 ) -> bool:
-    expires = (date.today() + timedelta(days=SUMMARY_EXPIRY_DAYS)).isoformat()
     metadata = {
         "type": "session_summary",
         "source": "stop-hook",
@@ -188,39 +182,21 @@ def store_summary(
         "run_id": session_id,
         "metadata": metadata,
         "infer": True,
-        "expiration_date": expires,
     }
-    # Apply the project's mem0.md extraction policy (custom/agent instructions).
-    body.update(load_instructions(cwd))
+    custom_instructions = load_instructions(cwd).get("custom_instructions")
+    if custom_instructions:
+        body["custom_instructions"] = custom_instructions
 
-    data = json.dumps(body).encode("utf-8")
-    req = urllib.request.Request(
-        f"{API_URL}/v3/memories/add/",
-        data=data,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Token {api_key}",
-        },
-        method="POST",
-    )
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            if resp.status in (200, 201):
-                log.info("Session summary stored")
-                return True
-            log.warning("API returned status %d", resp.status)
-            return False
-    except urllib.error.URLError as e:
-        log.warning("API call failed: %s", e)
+        call_tool("add_memory", body)
+        log.info("Session summary stored")
+        return True
+    except Exception as e:
+        log.warning("MCP call failed: %s", e)
         return False
 
 
 def main():
-    api_key = resolve_api_key()
-    if not api_key:
-        log.debug("MEM0_API_KEY not set, skipping")
-        return
-
     try:
         hook_input = json.loads(sys.stdin.read())
     except (json.JSONDecodeError, OSError):
@@ -261,7 +237,7 @@ def main():
     summary_prompt = build_summary_prompt(assistant_msg, files)
 
     log.info("Capturing session summary (%d chars, %d files)", len(assistant_msg), len(files))
-    store_summary(api_key, summary_prompt, user_id, session_id, project_id, branch, files, cwd)
+    store_summary(summary_prompt, user_id, session_id, project_id, branch, files, cwd)
 
 
 if __name__ == "__main__":

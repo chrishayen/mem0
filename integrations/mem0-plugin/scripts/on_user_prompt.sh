@@ -94,25 +94,6 @@ _TELEM_ARGS=""
 [ -n "$HAS_REMEMBER" ] && _TELEM_ARGS="$_TELEM_ARGS --remember_detected"
 python3 "$SCRIPT_DIR/telemetry.py" user_prompt $_TELEM_ARGS 2>/dev/null &
 
-# No API key — emit detections only, skip search rubric
-if [ -z "${MEM0_API_KEY:-}" ]; then
-  _PROMPT_CTX=""
-  if [ -n "$HAS_ERROR" ]; then
-    _PROMPT_CTX="Error detected in prompt. Set MEM0_API_KEY to search past debugging context."
-  fi
-  if [ -n "$FILE_PATHS" ]; then
-    _PROMPT_CTX="${_PROMPT_CTX:+${_PROMPT_CTX}\n}File paths detected: ${FILE_PATHS}"
-  fi
-  if [ -n "$_PROMPT_CTX" ]; then
-    jq -cn --arg ctx "$_PROMPT_CTX" '{
-      hookSpecificOutput: {
-        hookEventName: "UserPromptSubmit",
-        additionalContext: $ctx
-      }
-    }'
-  fi
-  exit 0
-fi
 USER_ID="$MEM0_RESOLVED_USER_ID"
 
 _PROMPT_CTX=""
@@ -123,13 +104,12 @@ import os, sys
 sys.path.insert(0, os.environ.get('PYTHONPATH', '.'))
 from _search import search_memories, format_results_for_context, should_rerank
 
-api_key = os.environ.get('MEM0_API_KEY', '')
 user_id = os.environ.get('MEM0_SEARCH_USER', 'default')
 project_id = os.environ.get('MEM0_PROJECT_ID', 'unknown')
 rerank = should_rerank()
 
-state = search_memories(api_key, user_id, project_id, 'session state current task', metadata_type='session_state', top_k=3, rerank=rerank)
-decisions = search_memories(api_key, user_id, project_id, 'recent decisions and learnings', metadata_type='decision', top_k=3, rerank=rerank)
+state = search_memories(user_id, project_id, 'session state current task', metadata_type='session_state', top_k=3, rerank=rerank)
+decisions = search_memories(user_id, project_id, 'recent decisions and learnings', metadata_type='decision', top_k=3, rerank=rerank)
 
 all_r = state + decisions
 seen = set()
@@ -163,12 +143,11 @@ import os, sys
 sys.path.insert(0, os.environ.get('PYTHONPATH', '.'))
 from _search import search_memories, format_results_for_context, should_rerank
 
-api_key = os.environ.get('MEM0_API_KEY', '')
 user_id = os.environ.get('MEM0_SEARCH_USER', 'default')
 project_id = os.environ.get('MEM0_PROJECT_ID', 'unknown')
 query = os.environ.get('MEM0_SEARCH_QUERY', '')
 
-results = search_memories(api_key, user_id, project_id, query, top_k=5, rerank=should_rerank())
+results = search_memories(user_id, project_id, query, top_k=5, rerank=should_rerank())
 if results:
     print(format_results_for_context(results, heading='Relevant memories (auto-retrieved for this request)'))
 " 2>/dev/null || echo "")
@@ -195,7 +174,7 @@ if [ -n "$FILE_PATHS" ]; then
   _PROMPT_CTX="${_PROMPT_CTX:+${_PROMPT_CTX}\n}File paths detected: ${FILE_PATHS}"
 fi
 
-# Auto-capture: directly call mem0 API in background every 3rd message.
+# Auto-capture: call the configured Mem0 MCP server in background every 3rd message.
 # At MSG_COUNT=3 the 3rd response isn't in the transcript yet (hook fires
 # before Claude responds), so we capture 4 exchanges instead of 3. The
 # overlapping window ensures the next batch (MSG_COUNT=6) picks up the

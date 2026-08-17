@@ -71,8 +71,7 @@
   "mcpServers": {
     "mem0": {
       "transport": "http",
-      "url": "https://mcp.mem0.ai/mcp/",
-      "bearerTokenEnvVar": "MEM0_API_KEY"
+      "url": "https://frank.flamingo-yo.ts.net:8890/mcp"
     }
   },
   "interface": {

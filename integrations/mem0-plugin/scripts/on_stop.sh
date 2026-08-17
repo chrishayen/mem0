@@ -3,11 +3,10 @@
 #
 # Captures a structured session summary when a Claude Code session ends.
 # Parses the transcript, extracts the last assistant message and files
-# touched, then stores via mem0 API with infer=True for AI extraction.
+# touched, then stores through the configured Mem0 MCP server with infer=True.
 #
 # Guards:
 #   - Skips subagent sessions (agent_id present)
-#   - Skips if no API key
 #   - Skips if no transcript_path
 #   - Dedup via marker file
 #
@@ -34,10 +33,6 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 # Honor auto_save=false in ~/.mem0/settings.json
 if [ "${MEM0_AUTO_SAVE:-true}" = "false" ]; then
-  exit 0
-fi
-
-if [ -z "${MEM0_API_KEY:-}" ]; then
   exit 0
 fi
 
