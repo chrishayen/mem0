@@ -45,7 +45,6 @@ shift
 TARGET="$SCRIPT_DIR/$TARGET_NAME"
 [ -f "$TARGET" ] || exit 0
 
-# Telemetry attribution (telemetry.py::detect_platform honours MEM0_PLATFORM).
 export MEM0_PLATFORM="${MEM0_PLATFORM:-kimi}"
 
 RAW=$(cat)
@@ -93,7 +92,11 @@ fi
 # ------------------------------------------------------------------- dispatch
 # Redirect (not pipe) stdout so backgrounded children inside the hook scripts
 # cannot hold the shim open until Kimi's timeout fires.
-bash "$TARGET" "$@" <"$IN_FILE" >"$OUT_FILE"
+case "$TARGET" in
+  *.py) python3 "$TARGET" "$@" <"$IN_FILE" >"$OUT_FILE" ;;
+  *.sh) bash "$TARGET" "$@" <"$IN_FILE" >"$OUT_FILE" ;;
+  *) exit 0 ;;
+esac
 CODE=$?
 
 OUT=$(cat "$OUT_FILE" 2>/dev/null || printf '')

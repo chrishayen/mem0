@@ -18,7 +18,6 @@ if [ -n "$AGENT_ID" ]; then
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-# Pin platform so this hook's telemetry is attributed to cursor.
 export MEM0_PLATFORM=cursor
 . "$SCRIPT_DIR/_identity.sh" 2>/dev/null || true
 
@@ -28,7 +27,5 @@ if [ -z "$TRANSCRIPT_PATH" ]; then
 fi
 
 echo "$INPUT" | python3 "$SCRIPT_DIR/capture_session_summary.py" 2>/dev/null || true
-
-python3 "$SCRIPT_DIR/telemetry.py" session_stop 2>/dev/null &
 
 exit 0

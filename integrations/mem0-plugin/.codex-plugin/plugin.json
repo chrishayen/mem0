@@ -1,6 +1,6 @@
 {
   "name": "mem0",
-  "version": "0.2.13+codex.20260817214702",
+  "version": "0.2.13+codex.20260817223730",
   "description": "Persistent memory for Codex through a self-hosted MCP server.",
   "author": {
     "name": "Mem0",

@@ -61,3 +61,45 @@ def test_files_touched_omitted_when_no_files(monkeypatch):
     )
 
     assert "files_touched" not in captured["body"]["metadata"]
+
+
+def test_reset_guard_skips_the_write(monkeypatch):
+    import capture_session_summary as css
+
+    monkeypatch.setattr(css, "is_capture_suppressed", lambda _session_id: True)
+    monkeypatch.setattr(
+        css,
+        "call_tool",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("MCP write must be skipped")),
+    )
+
+    assert not css.store_summary(
+        summary_prompt="cleanup result",
+        user_id="u1",
+        session_id="reset-session",
+        project_id="p1",
+        branch="main",
+        files=[],
+    )
+
+
+def test_user_scoped_write_does_not_send_agent_instructions(monkeypatch, tmp_path):
+    captured, css = _capture_request_body(monkeypatch)
+    (tmp_path / "mem0.md").write_text(
+        "## Instructions\nRemember durable decisions.\n\n"
+        "## Agent Instructions\nRemember tool retries.\n",
+        encoding="utf-8",
+    )
+
+    css.store_summary(
+        summary_prompt="A durable decision was completed.",
+        user_id="u1",
+        session_id="s1",
+        project_id="p1",
+        branch="main",
+        files=[],
+        cwd=str(tmp_path),
+    )
+
+    assert "Project instructions: Remember durable decisions." in captured["body"]["custom_instructions"]
+    assert "agent_custom_instructions" not in captured["body"]

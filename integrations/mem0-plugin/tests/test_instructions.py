@@ -76,42 +76,49 @@ def test_load_full_config_includes_instructions(tmp_path):
 
 
 def test_load_instructions_maps_to_api_field_names(tmp_path):
-    from _instructions import load_instructions
+    from _instructions import DEFAULT_EXTRACTION_INSTRUCTIONS, load_instructions
 
     (tmp_path / "mem0.md").write_text(MEM0_MD)
     out = load_instructions(str(tmp_path))
     assert out == {
         "custom_instructions": (
-            "Remember architecture decisions and conventions. "
+            f"{DEFAULT_EXTRACTION_INSTRUCTIONS} "
+            "Project instructions: Remember architecture decisions and conventions. "
             "Ignore transient debug output and secrets (issue #123 refs are fine)."
         ),
         "agent_custom_instructions": "For agent memories, focus on tools and task outcomes.",
     }
 
 
-def test_load_instructions_no_config_is_empty(tmp_path):
-    """No mem0.md -> empty dict, so a write body gains nothing."""
-    from _instructions import load_instructions
+def test_load_instructions_no_config_uses_safe_default(tmp_path):
+    """No mem0.md still applies the plugin's durable-memory baseline."""
+    from _instructions import DEFAULT_EXTRACTION_INSTRUCTIONS, load_instructions
 
-    assert load_instructions(str(tmp_path)) == {}
+    assert load_instructions(str(tmp_path)) == {
+        "custom_instructions": DEFAULT_EXTRACTION_INSTRUCTIONS,
+    }
 
 
 def test_load_instructions_only_custom(tmp_path):
     """A project with only '## Instructions' omits the agent key entirely."""
-    from _instructions import load_instructions
+    from _instructions import DEFAULT_EXTRACTION_INSTRUCTIONS, load_instructions
 
     (tmp_path / "mem0.md").write_text("## Instructions\nRemember decisions.\n")
     out = load_instructions(str(tmp_path))
-    assert out == {"custom_instructions": "Remember decisions."}
+    assert out == {
+        "custom_instructions": f"{DEFAULT_EXTRACTION_INSTRUCTIONS} Project instructions: Remember decisions."
+    }
 
 
 def test_load_instructions_defaults_cwd_to_env(tmp_path, monkeypatch):
     """With no arg, cwd falls back to MEM0_CWD."""
-    from _instructions import load_instructions
+    from _instructions import DEFAULT_EXTRACTION_INSTRUCTIONS, load_instructions
 
     (tmp_path / "mem0.md").write_text("## Instructions\nRemember decisions.\n")
     monkeypatch.setenv("MEM0_CWD", str(tmp_path))
-    assert load_instructions() == {"custom_instructions": "Remember decisions."}
+    assert load_instructions() == {
+        "custom_instructions": f"{DEFAULT_EXTRACTION_INSTRUCTIONS} Project instructions: Remember decisions."
+    }
 
 
 def test_load_instructions_body_merge_shape(tmp_path):
@@ -122,5 +129,5 @@ def test_load_instructions_body_merge_shape(tmp_path):
     body = {"messages": [], "user_id": "u", "infer": True}
     body.update(load_instructions(str(tmp_path)))
     assert body["user_id"] == "u" and body["infer"] is True
-    assert body["custom_instructions"] == "Remember decisions."
+    assert body["custom_instructions"].endswith("Project instructions: Remember decisions.")
     assert "agent_custom_instructions" not in body

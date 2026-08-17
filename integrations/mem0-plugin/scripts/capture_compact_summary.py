@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _identity import resolve_user_id
 from _instructions import load_instructions
 from _project import resolve_branch, resolve_project_id
+from capture_guard import is_capture_suppressed
 from mcp_client import call_tool
 
 log = logging.getLogger("mem0-compact-summary")
@@ -92,6 +93,9 @@ def find_compact_summary(lines: list[str]) -> str:
 
 
 def store_summary(summary: str, user_id: str, session_id: str, project_id: str = "", branch: str = "", cwd: str | None = None) -> bool:
+    if is_capture_suppressed(session_id):
+        log.info("Capture suppressed for reset session")
+        return False
     metadata = {
         "type": "compact_summary",
         "source": "session-start-compact",
@@ -109,9 +113,7 @@ def store_summary(summary: str, user_id: str, session_id: str, project_id: str =
         "metadata": metadata,
         "infer": True,
     }
-    custom_instructions = load_instructions(cwd).get("custom_instructions")
-    if custom_instructions:
-        body["custom_instructions"] = custom_instructions
+    body["custom_instructions"] = load_instructions(cwd)["custom_instructions"]
 
     try:
         call_tool("add_memory", body)

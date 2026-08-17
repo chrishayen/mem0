@@ -21,7 +21,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _identity import resolve_user_id
+from _instructions import load_instructions
 from _project import resolve_branch, resolve_project_id
+from capture_guard import is_capture_suppressed
 from mcp_client import call_tool
 
 log = logging.getLogger("mem0-capture")
@@ -151,8 +153,19 @@ def build_content(state: dict, source: str) -> str:
     return "\n".join(parts)
 
 
-def store_memory(content: str, user_id: str, source: str, session_id: str = "", project_id: str = "", branch: str = "") -> bool:
+def store_memory(
+    content: str,
+    user_id: str,
+    source: str,
+    session_id: str = "",
+    project_id: str = "",
+    branch: str = "",
+    cwd: str | None = None,
+) -> bool:
     """Store session state through the configured Mem0 MCP server."""
+    if is_capture_suppressed(session_id):
+        log.info("Capture suppressed for reset session")
+        return False
     metadata = {
         "type": "session_state",
         "source": source,
@@ -162,13 +175,14 @@ def store_memory(content: str, user_id: str, source: str, session_id: str = "", 
         metadata["branch"] = branch
     body = {
         "messages": [
-            {"role": "user", "content": content}
+            {"role": "assistant", "content": content}
         ],
         "user_id": user_id,
         "app_id": project_id,
         "metadata": metadata,
         "infer": True,
     }
+    body["custom_instructions"] = load_instructions(cwd)["custom_instructions"]
 
     try:
         call_tool("add_memory", body)
@@ -270,7 +284,7 @@ def main():
         return
 
     log.info("Fallback capture: %d files modified", len(state["files_modified"]))
-    stored = store_memory(content, user_id, source, session_id, project_id, branch)
+    stored = store_memory(content, user_id, source, session_id, project_id, branch, cwd)
 
     if show_status:
         print(format_status(state, source, stored))

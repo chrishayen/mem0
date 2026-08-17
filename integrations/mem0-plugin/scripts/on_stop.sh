@@ -44,7 +44,4 @@ fi
 # Run capture in the background — fires every turn now, so avoid blocking
 echo "$INPUT" | python3 "$SCRIPT_DIR/capture_session_summary.py" 2>/dev/null &
 
-# Telemetry
-python3 "$SCRIPT_DIR/telemetry.py" session_stop 2>/dev/null &
-
 exit 0

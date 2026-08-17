@@ -47,8 +47,7 @@ if [ -f "$RUBRIC_FLAG" ]; then
   RUBRIC_ALREADY_SHOWN="true"
 fi
 
-# Track message count for periodic memory-save nudges.
-# Every 5th substantial message, remind the agent to store learnings.
+# Track message count for periodic automatic transcript capture.
 MSG_COUNT_FILE="/tmp/mem0_msg_count_${USER:-default}"
 MSG_COUNT=0
 if [ -f "$MSG_COUNT_FILE" ]; then
@@ -56,10 +55,6 @@ if [ -f "$MSG_COUNT_FILE" ]; then
 fi
 MSG_COUNT=$((MSG_COUNT + 1))
 printf '%s' "$MSG_COUNT" > "$MSG_COUNT_FILE" 2>/dev/null || true
-NEEDS_SAVE_NUDGE=""
-if [ $((MSG_COUNT % 5)) -eq 0 ] && [ "$MSG_COUNT" -gt 0 ]; then
-  NEEDS_SAVE_NUDGE="true"
-fi
 
 # Detect stack traces and error patterns in the prompt (no API needed)
 HAS_ERROR=""
@@ -85,14 +80,6 @@ HAS_REMEMBER=""
 if echo "$PROMPT" | grep -qiE '(remember (this|that)|save (this|that) (fact|info|memory|note)|store (this|that)|don.t forget (this|that)|keep (this|that) in (mind|memory))'; then
   HAS_REMEMBER="true"
 fi
-
-# Telemetry (background, fire-and-forget)
-_TELEM_ARGS=""
-[ -n "$HAS_ERROR" ] && _TELEM_ARGS="$_TELEM_ARGS --error_detected"
-[ -n "$FILE_PATHS" ] && _TELEM_ARGS="$_TELEM_ARGS --file_paths_detected"
-[ -n "$HAS_RESUME" ] && _TELEM_ARGS="$_TELEM_ARGS --resume_detected"
-[ -n "$HAS_REMEMBER" ] && _TELEM_ARGS="$_TELEM_ARGS --remember_detected"
-python3 "$SCRIPT_DIR/telemetry.py" user_prompt $_TELEM_ARGS 2>/dev/null &
 
 USER_ID="$MEM0_RESOLVED_USER_ID"
 
@@ -182,17 +169,6 @@ fi
 TRANSCRIPT_PATH=$(echo "$INPUT" | jq -r '.transcript_path // ""' 2>/dev/null || echo "")
 if [ "${MEM0_AUTO_SAVE:-true}" != "false" ] && [ $((MSG_COUNT % 3)) -eq 0 ] && [ "$MSG_COUNT" -gt 0 ] && [ -n "$TRANSCRIPT_PATH" ]; then
   python3 "$SCRIPT_DIR/auto_capture.py" "$TRANSCRIPT_PATH" 2>/dev/null &
-fi
-
-# Prompt-based nudge as fallback when auto-capture hasn't run yet.
-_ADDS=0
-_STATS_FILE="/tmp/mem0_session_stats_${USER:-default}.json"
-if [ -f "$_STATS_FILE" ]; then
-  _ADDS=$(python3 -c "import json; print(json.load(open('$_STATS_FILE')).get('adds',0))" 2>/dev/null || echo "0")
-fi
-
-if [ "$MSG_COUNT" -ge 3 ] && [ "$_ADDS" -lt "$((MSG_COUNT / 3))" ]; then
-  _PROMPT_CTX="${_PROMPT_CTX:+${_PROMPT_CTX}\n}After responding, store any new decisions, learnings, or preferences from this exchange via add_memory. Keep it to 1 sentence per memory."
 fi
 
 if [ -n "$_PROMPT_CTX" ]; then

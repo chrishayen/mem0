@@ -13,8 +13,6 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 INPUT=$(cat)
 
-python3 "$SCRIPT_DIR/telemetry.py" pre_compact 2>/dev/null &
-
 # Capture in background, no stdout
 _TMP="/tmp/mem0_precompact_input_$$.json"
 printf '%s' "$INPUT" > "$_TMP" 2>/dev/null

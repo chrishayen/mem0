@@ -41,7 +41,7 @@
           {
             "name": "mem0-enforce-metadata",
             "type": "command",
-            "command": "ANTIGRAVITY_PLUGIN_ROOT=${extensionPath} CLAUDE_PLUGIN_ROOT=${extensionPath} bash ${extensionPath}/scripts/enforce_metadata_defaults.sh",
+            "command": "ANTIGRAVITY_PLUGIN_ROOT=${extensionPath} CLAUDE_PLUGIN_ROOT=${extensionPath} python3 ${extensionPath}/scripts/enforce_metadata_defaults.py",
             "timeout": 3
           }
         ]
@@ -88,7 +88,7 @@
           {
             "name": "mem0-bash-output",
             "type": "command",
-            "command": "ANTIGRAVITY_PLUGIN_ROOT=${extensionPath} CLAUDE_PLUGIN_ROOT=${extensionPath} bash ${extensionPath}/scripts/on_bash_output.sh",
+            "command": "ANTIGRAVITY_PLUGIN_ROOT=${extensionPath} CLAUDE_PLUGIN_ROOT=${extensionPath} python3 ${extensionPath}/scripts/bash_error_context.py",
             "timeout": 5
           }
         ]

@@ -19,7 +19,13 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _chunking import filter_and_truncate, split_by_headers
+from _chunking import (
+    chunk_fingerprint,
+    filter_and_truncate,
+    is_placeholder_only,
+    split_markdown_import_units,
+)
+from capture_guard import is_capture_suppressed
 from _identity import resolve_user_id
 from _project import resolve_branch, resolve_project_id, save_project_mapping
 from _search import search_memories
@@ -171,8 +177,46 @@ def _delete_stale_chunks(user_id: str, project_id: str, filename: str) -> int:
     return deleted
 
 
+def determine_import_action(
+    cached_hash: str | None,
+    current_hash: str,
+    *,
+    server_has_chunks: bool,
+) -> str:
+    """Return ``skip``, ``replace``, or ``import`` for one project file."""
+    if cached_hash == current_hash and server_has_chunks:
+        return "skip"
+    if server_has_chunks:
+        return "replace"
+    return "import"
+
+
+def prepare_import_chunks(
+    content: str,
+    *,
+    is_markdown: bool,
+    seen_fingerprints: set[str],
+) -> list[str]:
+    """Build meaningful, normalized-deduplicated units for one import run."""
+    raw_chunks = split_markdown_import_units(content) if is_markdown else [content]
+    chunks = filter_and_truncate(raw_chunks)
+    prepared: list[str] = []
+    for chunk in chunks:
+        if is_markdown and is_placeholder_only(chunk):
+            continue
+        fingerprint = chunk_fingerprint(chunk)
+        if fingerprint in seen_fingerprints:
+            continue
+        seen_fingerprints.add(fingerprint)
+        prepared.append(chunk)
+    return prepared
+
+
 def post_memory(content: str, user_id: str, filename: str, project_id: str, branch: str = "") -> bool:
     """Store a project profile through the configured Mem0 MCP server."""
+    if is_capture_suppressed():
+        log.info("Capture suppressed for reset session; skipping %s", filename)
+        return False
     metadata = {
         "type": "project_profile",
         "file": filename,
@@ -220,6 +264,7 @@ def main() -> None:
     hashes = load_hashes()
     updated = False
     seen_content_hashes: set[str] = set()
+    seen_chunk_fingerprints: set[str] = set()
 
     for filename in TARGET_FILES:
         filepath = ""
@@ -257,17 +302,17 @@ def main() -> None:
         seen_content_hashes.add(current_hash)
 
         hash_key = f"{project_id}:{branch}:{filename}" if branch else f"{project_id}:{filename}"
-        if hashes.get(hash_key) == current_hash:
-            if already_imported(user_id, project_id, filename):
-                log.debug("Unchanged and still in mem0, skipping: %s", filename)
-                continue
-            log.info("Hash matches but memories missing server-side, re-importing: %s", filename)
-
-        elif already_imported(user_id, project_id, filename):
-            log.debug("Already in mem0, updating hash store: %s", filename)
-            hashes[hash_key] = current_hash
-            updated = True
+        server_has_chunks = already_imported(user_id, project_id, filename)
+        action = determine_import_action(
+            hashes.get(hash_key),
+            current_hash,
+            server_has_chunks=server_has_chunks,
+        )
+        if action == "skip":
+            log.debug("Unchanged and still in mem0, skipping: %s", filename)
             continue
+        if action == "import" and hashes.get(hash_key) == current_hash:
+            log.info("Hash matches but memories missing server-side, re-importing: %s", filename)
 
         try:
             with open(filepath, encoding="utf-8", errors="replace") as f:
@@ -276,16 +321,21 @@ def main() -> None:
             log.debug("Cannot read %s: %s", filename, e)
             continue
 
-        _delete_stale_chunks(user_id, project_id, filename)
+        if action == "replace":
+            _delete_stale_chunks(user_id, project_id, filename)
 
         is_markdown = filename.endswith(".md")
-        if is_markdown:
-            chunks = filter_and_truncate(split_by_headers(content))
-        else:
-            chunks = filter_and_truncate([content])
+        chunks = prepare_import_chunks(
+            content,
+            is_markdown=is_markdown,
+            seen_fingerprints=seen_chunk_fingerprints,
+        )
 
         if not chunks:
-            chunks = [content[:10000]]
+            log.debug("No meaningful unique content to import: %s", filename)
+            hashes[hash_key] = current_hash
+            updated = True
+            continue
 
         success = True
         for i, chunk in enumerate(chunks):

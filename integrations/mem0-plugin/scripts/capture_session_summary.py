@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _identity import resolve_user_id
 from _instructions import load_instructions
 from _project import resolve_branch, resolve_project_id
+from capture_guard import is_capture_suppressed
 from mcp_client import call_tool
 
 log = logging.getLogger("mem0-session-summary")
@@ -143,12 +144,13 @@ def build_summary_prompt(assistant_msg: str, files: list[str]) -> str:
         files_section = f"\n\nFiles touched during this session: {file_list}"
 
     return (
-        f"Session summary — store the following as a structured session summary.\n\n"
-        f"What the assistant accomplished in this session:\n"
+        f"Review this assistant-authored session result for durable, reusable facts only.\n\n"
+        f"Assistant result:\n"
         f"{assistant_msg[:MAX_SUMMARY_CHARS]}"
         f"{files_section}\n\n"
-        f"Extract and remember: what was requested, what was investigated, "
-        f"key decisions made, what was completed, and what needs to happen next."
+        f"Extract only confirmed decisions, lasting user preferences or constraints, "
+        f"completed outcomes with durable consequences, and resolved reusable fixes. "
+        f"Do not store progress, test status, setup steps, or proposed next actions."
     )
 
 
@@ -161,6 +163,9 @@ def store_summary(
     files: list[str],
     cwd: str | None = None,
 ) -> bool:
+    if is_capture_suppressed(session_id):
+        log.info("Capture suppressed for reset session")
+        return False
     metadata = {
         "type": "session_summary",
         "source": "stop-hook",
@@ -183,9 +188,7 @@ def store_summary(
         "metadata": metadata,
         "infer": True,
     }
-    custom_instructions = load_instructions(cwd).get("custom_instructions")
-    if custom_instructions:
-        body["custom_instructions"] = custom_instructions
+    body["custom_instructions"] = load_instructions(cwd)["custom_instructions"]
 
     try:
         call_tool("add_memory", body)

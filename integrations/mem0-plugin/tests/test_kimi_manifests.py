@@ -67,7 +67,7 @@ def test_every_hook_routes_through_shim_to_a_real_script():
         assert "kimi_hook_shim.sh" in cmd, f"hook must route through the shim: {cmd}"
         assert "$KIMI_PLUGIN_ROOT/scripts/kimi_hook_shim.sh" in cmd
         target = cmd.rsplit('"', 1)[-1].strip()  # the script name after the shim
-        assert target.endswith(".sh")
+        assert target.endswith((".sh", ".py"))
         assert os.path.isfile(os.path.join(PLUGIN_DIR, "scripts", target)), \
             f"hook target script missing: {target}"
 

@@ -59,3 +59,14 @@ def test_second_prompt_gets_no_rubric():
     _run_hook("How should we refactor the auth module?")
     output = _run_hook("What about the database layer?")
     assert output.strip() == ""
+
+
+def test_periodic_prompt_does_not_nudge_direct_memory_writes():
+    """Automatic lifecycle capture must not be supplemented with noisy status-write nudges."""
+    outputs = []
+    for index in range(5):
+        outputs.append(_run_hook(f"Substantial follow-up question number {index} about architecture."))
+
+    combined = "\n".join(outputs)
+    assert "store any new decisions" not in combined
+    assert "Keep it to 1 sentence per memory" not in combined

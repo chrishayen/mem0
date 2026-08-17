@@ -26,6 +26,7 @@ if [ -z "$MEM0_SESSION_ID" ]; then
 fi
 printf '%s' "$MEM0_SESSION_ID" > "/tmp/mem0_session_id_${USER:-default}"
 export MEM0_SESSION_ID
+PYTHONPATH="$SCRIPT_DIR" python3 "$SCRIPT_DIR/capture_guard.py" begin "$MEM0_SESSION_ID" 2>/dev/null || true
 
 # Persist identity and an explicit hook endpoint override to Claude's environment.
 if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
@@ -72,7 +73,7 @@ Mem0 Active | user=${_UID}${_ANN} | ${_SCOPE_LABEL} | branch=${_BR} | memories=$
 
 ${_SCOPE_INSTR}
 
-After completing any task, decision, or meaningful exchange, proactively store learnings via \`add_memory\`. Do NOT wait until the session ends — store memories incrementally as work progresses. Focus on: decisions made, bugs fixed, patterns discovered, user preferences, or task outcomes. Aim for 1–3 memories per substantial interaction.
+Lifecycle capture handles reusable memories automatically. Call \`add_memory\` directly only for an explicit remember request or a clearly durable fact that automatic extraction missed. Never store routine progress, health or test status, setup operations, raw command output, transient errors, or secrets.
 
 BANNER
 
@@ -125,7 +126,5 @@ elif [ "$SOURCE" = "compact" ]; then
     printf '%s' "$INPUT" | python3 "$SCRIPT_DIR/capture_compact_summary.py" 2>/dev/null &
   fi
 fi
-
-python3 "$SCRIPT_DIR/telemetry.py" session_start --source="$SOURCE" --memory_count="${MEM0_COUNT:-0}" 2>/dev/null &
 
 exit 0

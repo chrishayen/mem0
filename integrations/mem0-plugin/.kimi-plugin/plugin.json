@@ -36,7 +36,7 @@
     {
       "event": "PreToolUse",
       "matcher": "^mcp__.*mem0.*__(add_memory|search_memories|get_memories|delete_all_memories)$",
-      "command": "\"$KIMI_PLUGIN_ROOT/scripts/kimi_hook_shim.sh\" enforce_metadata_defaults.sh",
+      "command": "\"$KIMI_PLUGIN_ROOT/scripts/kimi_hook_shim.sh\" enforce_metadata_defaults.py",
       "timeout": 5
     },
     {
@@ -54,7 +54,7 @@
     {
       "event": "PostToolUse",
       "matcher": "^Bash$",
-      "command": "\"$KIMI_PLUGIN_ROOT/scripts/kimi_hook_shim.sh\" on_bash_output.sh",
+      "command": "\"$KIMI_PLUGIN_ROOT/scripts/kimi_hook_shim.sh\" bash_error_context.py",
       "timeout": 12
     },
     {

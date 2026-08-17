@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/enforce_metadata_defaults.sh",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/enforce_metadata_defaults.py\"",
             "timeout": 3
           }
         ]
@@ -59,7 +59,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/on_bash_output.sh",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/bash_error_context.py\"",
             "timeout": 5
           }
         ]
